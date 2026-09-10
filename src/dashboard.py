@@ -1,0 +1,255 @@
+"""Dashboard HTML interactivo con Plotly: un único archivo autocontenido en
+outputs/. Mismos tokens de color y helpers de layout que
+proyecto-3-monte-carlo/src/dashboard.py, reutilizados literalmente para dar
+continuidad visual entre proyectos del portfolio.
+"""
+
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import plotly.graph_objects as go
+import plotly.io as pio
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+OUTPUTS_DIR = Path(__file__).resolve().parent.parent / "outputs"
+
+BLUE = "#2a78d6"
+RED = "#e34948"
+
+SURFACE = "#fcfcfb"
+PAGE_PLANE = "#f9f9f7"
+INK_PRIMARY = "#0b0b0b"
+INK_SECONDARY = "#52514e"
+INK_MUTED = "#898781"
+GRIDLINE = "#e1e0d9"
+BASELINE = "#c3c2b7"
+BORDER = "rgba(11,11,11,0.10)"
+
+FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", sans-serif'
+
+
+def _base_layout(title: str, **extra) -> dict:
+    layout = dict(
+        title=dict(text=title, font=dict(family=FONT_FAMILY, size=15, color=INK_PRIMARY)),
+        font=dict(family=FONT_FAMILY, size=12, color=INK_SECONDARY),
+        paper_bgcolor=SURFACE,
+        plot_bgcolor=SURFACE,
+        legend=dict(font=dict(color=INK_SECONDARY, size=11), bgcolor="rgba(0,0,0,0)"),
+        margin=dict(l=50, r=30, t=50, b=40),
+    )
+    layout.update(extra)
+    return layout
+
+
+def _axis(**extra) -> dict:
+    axis = dict(
+        gridcolor=GRIDLINE,
+        gridwidth=1,
+        linecolor=BASELINE,
+        tickfont=dict(color=INK_MUTED, size=11),
+        title_font=dict(color=INK_SECONDARY, size=12),
+        zeroline=False,
+    )
+    axis.update(extra)
+    return axis
+
+
+def _smile_figure(smile_df: pd.DataFrame, spot: float, expiration: str) -> go.Figure:
+    calls = smile_df[smile_df["option_type"] == "call"]
+    puts = smile_df[smile_df["option_type"] == "put"]
+
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=calls["strike"], y=calls["implied_vol"] * 100, mode="lines+markers",
+        name="Calls", line=dict(color=BLUE, width=2), marker=dict(size=6),
+    ))
+    fig.add_trace(go.Scatter(
+        x=puts["strike"], y=puts["implied_vol"] * 100, mode="lines+markers",
+        name="Puts", line=dict(color=RED, width=2), marker=dict(size=6),
+    ))
+    fig.add_vline(x=spot, line_color=INK_PRIMARY, line_width=1.5, line_dash="dot",
+                  annotation_text="Spot", annotation_font_color=INK_PRIMARY)
+
+    fig.update_layout(
+        **_base_layout(
+            f"Sonrisa de volatilidad — vencimiento {expiration}",
+            xaxis=_axis(title="Strike"),
+            yaxis=_axis(title="Volatilidad implícita (%)"),
+            hovermode="x unified",
+            hoverlabel=dict(bgcolor=SURFACE, font=dict(color=INK_PRIMARY, family=FONT_FAMILY)),
+        )
+    )
+    return fig
+
+
+def _surface_figure(strike_grid: np.ndarray, maturity_grid: np.ndarray, iv_grid: np.ndarray,
+                     iv_table: pd.DataFrame) -> go.Figure:
+    fig = go.Figure()
+    fig.add_trace(go.Surface(
+        x=strike_grid, y=maturity_grid, z=iv_grid * 100,
+        colorscale="Viridis", opacity=0.85, showscale=True,
+        colorbar=dict(title="IV (%)", tickfont=dict(color=INK_SECONDARY)),
+    ))
+    fig.add_trace(go.Scatter3d(
+        x=iv_table["strike"], y=iv_table["T_years"], z=iv_table["implied_vol"] * 100,
+        mode="markers", marker=dict(size=3, color=INK_PRIMARY),
+        name="Contratos observados",
+    ))
+
+    fig.update_layout(
+        **_base_layout(
+            "Superficie de volatilidad implícita",
+            scene=dict(
+                xaxis=_axis(title="Strike"),
+                yaxis=_axis(title="T (años)"),
+                zaxis=_axis(title="IV (%)"),
+                bgcolor=SURFACE,
+            ),
+            margin=dict(l=10, r=10, t=50, b=10),
+        )
+    )
+    return fig
+
+
+def _stat_tile(label: str, value: str, sublabel: str) -> str:
+    return f"""<div class="tile">
+  <div class="tile-label">{label}</div>
+  <div class="tile-value">{value}</div>
+  <div class="tile-sublabel">{sublabel}</div>
+</div>"""
+
+
+def _kpi_tiles_html(ticker: str, spot: float, atm_iv: float, expiration: str,
+                     validation: dict, option_type: str) -> str:
+    tiles = [
+        _stat_tile("Subyacente", ticker, f"Spot: {spot:,.2f}"),
+        _stat_tile("IV ATM", f"{atm_iv * 100:.1f}%", f"vencimiento {expiration}"),
+        _stat_tile("Precio Black-Scholes", f'{validation["bs_price"]:.4f}', f"contrato de referencia ({option_type})"),
+        _stat_tile("Precio Monte Carlo", f'{validation["mc_price"]:.4f}', "mismo contrato, misma sigma"),
+        _stat_tile("Diferencia relativa", f'{validation["rel_diff"]:+.2%}', "BS vs Monte Carlo"),
+    ]
+    return '<div class="tiles">' + "".join(tiles) + "</div>"
+
+
+def build_dashboard(
+    ticker: str,
+    spot: float,
+    smile_df: pd.DataFrame,
+    smile_expiration: str,
+    atm_iv: float,
+    strike_grid: np.ndarray,
+    maturity_grid: np.ndarray,
+    iv_grid: np.ndarray,
+    iv_table: pd.DataFrame,
+    validation: dict,
+    reference_option_type: str,
+) -> Path:
+    smile_html = pio.to_html(
+        _smile_figure(smile_df, spot, smile_expiration), full_html=False, include_plotlyjs="cdn", config={"displaylogo": False}
+    )
+    surface_html = pio.to_html(
+        _surface_figure(strike_grid, maturity_grid, iv_grid, iv_table), full_html=False, include_plotlyjs=False, config={"displaylogo": False}
+    )
+    tiles_html = _kpi_tiles_html(ticker, spot, atm_iv, smile_expiration, validation, reference_option_type)
+
+    page = f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Proyecto 6 — Options Pricing & Implied Volatility Surface</title>
+<style>
+  :root {{
+    --surface: {SURFACE};
+    --page-plane: {PAGE_PLANE};
+    --ink-primary: {INK_PRIMARY};
+    --ink-secondary: {INK_SECONDARY};
+    --ink-muted: {INK_MUTED};
+    --gridline: {GRIDLINE};
+    --border: {BORDER};
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    font-family: {FONT_FAMILY};
+    margin: 0;
+    background: var(--page-plane);
+    color: var(--ink-primary);
+  }}
+  .wrap {{ max-width: 1080px; margin: 0 auto; padding: 0 24px 64px; }}
+
+  .hero {{
+    background: linear-gradient(135deg, #123a2e 0%, #1baf7a 100%);
+    color: #ffffff;
+    padding: 48px 24px 40px;
+    margin-bottom: 28px;
+  }}
+  .hero-inner {{ max-width: 1080px; margin: 0 auto; }}
+  .hero h1 {{ font-size: 1.75rem; margin: 0 0 8px; font-weight: 700; }}
+  .hero p {{ margin: 0; color: rgba(255,255,255,0.85); font-size: 0.95rem; }}
+  .hero .meta {{ margin-top: 18px; font-size: 0.8rem; color: rgba(255,255,255,0.65); letter-spacing: 0.02em; }}
+
+  .tiles {{
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 14px;
+    margin: 0 0 28px;
+  }}
+  .tile {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 16px 18px;
+  }}
+  .tile-label {{ font-size: 0.72rem; color: var(--ink-muted); text-transform: uppercase; letter-spacing: 0.04em; }}
+  .tile-value {{ font-size: 1.55rem; font-weight: 700; color: var(--ink-primary); margin: 6px 0 2px; }}
+  .tile-sublabel {{ font-size: 0.8rem; color: var(--ink-secondary); }}
+
+  .card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 24px;
+    margin-bottom: 22px;
+  }}
+  .card h2 {{ font-size: 1.05rem; margin: 0 0 16px; color: var(--ink-primary); font-weight: 600; }}
+
+  footer {{ text-align: center; font-size: 0.78rem; color: var(--ink-muted); padding-top: 8px; }}
+</style>
+</head>
+<body>
+
+<div class="hero">
+  <div class="hero-inner">
+    <h1>Options Pricing & Implied Volatility Surface</h1>
+    <p>Black-Scholes desde cero, invertido contra la cadena de opciones real de {ticker} para recuperar la volatilidad que el mercado está pricing.</p>
+    <div class="meta">Datos en vivo vía yfinance · validado contra el simulador Monte Carlo del Proyecto 3</div>
+  </div>
+</div>
+
+<div class="wrap">
+
+{tiles_html}
+
+<div class="card">
+  <h2>Sonrisa de volatilidad</h2>
+  {smile_html}
+</div>
+
+<div class="card">
+  <h2>Superficie de volatilidad implícita</h2>
+  {surface_html}
+</div>
+
+<footer>Proyecto 6 · Roadmap Quant · Python (numpy, scipy, pandas, yfinance, Plotly)</footer>
+
+</div>
+</body>
+</html>"""
+
+    OUTPUTS_DIR.mkdir(exist_ok=True)
+    out_path = OUTPUTS_DIR / "dashboard.html"
+    out_path.write_text(page, encoding="utf-8")
+    return out_path
