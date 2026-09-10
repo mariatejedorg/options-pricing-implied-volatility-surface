@@ -98,21 +98,21 @@ _(live option chain, run against real market data — see `outputs/dashboard.htm
 |---|---|
 | Underlying | AAPL |
 | Spot price | 315.34 |
-| Contracts downloaded / valid after cleaning | 2,539 / 1,133 |
-| Contracts with a converged implied vol | 1,096 (37 discarded: solver did not converge) |
+| Contracts downloaded / valid after cleaning (liquidity, moneyness, OTM-only, min. days to expiry) | 2,539 / 541 |
+| Contracts with a converged implied vol | 541 (100% — see note on the OTM-only filter below) |
 | Expiration used for the smile | 2026-10-16 (T ≈ 0.099 years) |
-| Implied volatility range on that smile | 25.00% — 53.40% |
-| Reference contract | Call, strike 315.0 (ATM) |
+| Implied volatility range on that smile | 25.59% — 45.22% |
+| Reference contract | Call, strike 320.0 (nearest to ATM) |
 | ATM implied volatility | 25.92% |
-| Black-Scholes price (reference contract) | 11.1000 |
-| Monte Carlo price (same contract, 50,000 paths) | 11.1056 |
-| Relative difference | +0.05% |
+| Black-Scholes price (reference contract) | 8.7500 |
+| Monte Carlo price (same contract, 50,000 paths) | 8.7690 |
+| Relative difference | +0.22% |
 
 ## Key findings
 
-- **The smile is a skew, not a symmetric smile**: implied volatility ranges from 25.00% to 53.40% across strikes for the same expiration — far from the flat 25.92% that Black-Scholes itself assumes. This is the single clearest piece of evidence that the model's constant-volatility assumption doesn't hold in practice: if it did, every strike would imply the same σ.
-- **Black-Scholes and Monte Carlo agree to +0.05%** on the reference ATM contract — well within Monte Carlo sampling noise at 50,000 paths, confirming both implementations are computing the same risk-neutral expectation from two genuinely different routes (a closed-form PDE solution vs. a discounted simulated payoff). This is the concrete check that the two projects are mathematically consistent with each other.
-- **37 contracts (out of 1,133 passing the liquidity/moneyness filter) failed to converge** to a valid implied volatility — almost all of them far from the money, where Vega is close to zero and the market price barely moves with σ, making the inversion numerically unstable (exactly the failure mode `implied_vol.py`'s bisection fallback exists for, and where it still isn't always enough if the quoted price itself sits outside what Black-Scholes can produce for any σ in a reasonable range).
+- **The smile is a clear skew, not flat**: implied volatility ranges from 25.6% to 45.2% across strikes for the same expiration — far from the flat 25.9% that Black-Scholes itself assumes. This is the clearest evidence that the model's constant-volatility assumption doesn't hold in practice: if it did, every strike would imply the same σ. Puts trade at a persistently higher IV than calls of similar (OTM) distance from spot — the classic equity skew, usually explained as the market pricing in crash/tail risk more than symmetric up/down moves.
+- **Only OTM contracts are used to build the smile/surface** (calls with strike ≥ spot, puts with strike ≤ spot) — this is deliberate, not just a liquidity filter. AAPL's exchange-listed options are **American-style** (early exercise allowed), but Black-Scholes prices **European** options. For in-the-money contracts this mismatch matters: the market price embeds an early-exercise premium that Black-Scholes cannot produce at any σ, so inverting it back out inflates the "implied volatility" with a model-mismatch artifact, not real volatility. Concretely, before restricting to OTM, some deep ITM AAPL calls (high open interest, so not a liquidity problem) implied σ > 100%, and the 3D surface was visually dominated by that spike. Restricting to OTM contracts — the standard market convention for exactly this reason — removed the artifact entirely, and every remaining contract converged.
+- **Black-Scholes and Monte Carlo agree to +0.22%** on the reference near-ATM contract — well within Monte Carlo sampling noise at 50,000 paths, confirming both implementations compute the same risk-neutral expectation via two genuinely different routes (a closed-form PDE solution vs. a discounted simulated payoff).
 
 ## Concepts to be able to explain in an interview
 
@@ -120,3 +120,4 @@ _(live option chain, run against real market data — see `outputs/dashboard.htm
 - **The volatility smile/skew**: why implied volatility is *not* flat across strikes in real markets, contradicting the Black-Scholes assumption of constant σ — evidence that the model's lognormal-returns assumption is an approximation, and the classic explanation via crash risk / fat tails since 1987.
 - **Vega and Newton-Raphson convergence**: why the implied-vol solver struggles for deep ITM/OTM options (Vega → 0) and needs a bisection fallback.
 - **Greeks as sensitivities, not just numbers**: Delta as a hedge ratio, Gamma as the rate of change of that hedge, Theta as time decay — and how a market maker uses them to stay delta-neutral.
+- **American vs. European exercise**: why real exchange-listed options (American-style) can trade above their Black-Scholes (European-style) price, why that gap is largest for in-the-money contracts, and why building an implied-vol smile from real data means restricting to OTM contracts to avoid that bias — a distinction this project surfaced empirically (see Key findings) before it was applied as a deliberate filter.

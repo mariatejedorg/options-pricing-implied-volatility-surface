@@ -80,6 +80,7 @@ def _smile_figure(smile_df: pd.DataFrame, spot: float, expiration: str) -> go.Fi
             yaxis=_axis(title="Volatilidad implícita (%)"),
             hovermode="x unified",
             hoverlabel=dict(bgcolor=SURFACE, font=dict(color=INK_PRIMARY, family=FONT_FAMILY)),
+            height=450,
         )
     )
     return fig
@@ -109,6 +110,7 @@ def _surface_figure(strike_grid: np.ndarray, maturity_grid: np.ndarray, iv_grid:
                 bgcolor=SURFACE,
             ),
             margin=dict(l=10, r=10, t=50, b=10),
+            height=550,
         )
     )
     return fig

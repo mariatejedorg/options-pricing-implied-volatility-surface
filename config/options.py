@@ -39,6 +39,15 @@ VOL_MAX = 5.0
 MIN_OPEN_INTEREST = 10
 MONEYNESS_RANGE = (0.7, 1.3)  # K/S entre 0.7 y 1.3 del precio spot
 
+# Se descartan también los vencimientos a muy pocos días: con tan poco
+# tiempo hasta el vencimiento, un spread bid-ask normal ya representa una
+# fracción enorme del precio de la opción, y la volatilidad implícita
+# recuperada se dispara a valores absurdos (cientos de %) que no reflejan
+# volatilidad real sino ruido de cotización. Se comprobó al construir la
+# superficie 3D: sin este filtro, unos pocos contratos a 1 día de vencer
+# dominaban la escala del eje Z y aplanaban visualmente el resto.
+MIN_DAYS_TO_EXPIRY = 7
+
 # Número de trayectorias para la validación Monte Carlo (src/monte_carlo_check.py)
 MC_N_SIMULATIONS = 50_000
 MC_RANDOM_SEED = 42

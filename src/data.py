@@ -11,7 +11,7 @@ import pandas as pd
 import yfinance as yf
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config.options import MIN_OPEN_INTEREST, MONEYNESS_RANGE, TICKER
+from config.options import MIN_DAYS_TO_EXPIRY, MIN_OPEN_INTEREST, MONEYNESS_RANGE, TICKER
 
 # Mismo mecanismo que en Proyectos 1, 2 y 3: si un antivirus que inspecciona
 # tráfico HTTPS (p. ej. Norton) rompe la verificación por defecto de yfinance,
@@ -75,12 +75,31 @@ def clean_chain(chain: pd.DataFrame, spot: float) -> pd.DataFrame:
     - Precio de mercado = punto medio bid-ask; si bid o ask son 0 (contrato
       sin cotización activa), se usa lastPrice como aproximación.
     - Se descartan filas sin precio positivo (no hay nada que invertir).
+    - Se descartan vencimientos a menos de MIN_DAYS_TO_EXPIRY días: con tan
+      poco tiempo, un spread bid-ask normal ya es una fracción enorme del
+      precio, y la IV recuperada se dispara a valores sin sentido (ruido de
+      cotización, no volatilidad real).
+    - Se descartan los contratos dentro de dinero (ITM): se queda solo con
+      calls con strike >= spot y puts con strike <= spot. Es la convención
+      estándar de mercado para construir sonrisas/superficies de IV, por dos
+      motivos: (1) las opciones de yfinance son de estilo americano (se
+      pueden ejercer antes del vencimiento), y un ITM lleva una prima de
+      ejercicio anticipado que Black-Scholes (europeo puro) no modela, lo
+      que infla artificialmente la IV recuperada; (2) el volumen y el
+      interés abierto se concentran de forma natural en los contratos OTM,
+      así que su precio es más fiable. Se comprobó empíricamente: sin este
+      filtro, unos calls ITM con mucha liquidez (strike muy por debajo del
+      spot) daban IV > 100% y rompían visualmente la escala de la superficie 3D.
     """
     df = chain.copy()
 
     moneyness = df["strike"] / spot
     df = df[(moneyness >= MONEYNESS_RANGE[0]) & (moneyness <= MONEYNESS_RANGE[1])]
     df = df[df["openInterest"] >= MIN_OPEN_INTEREST]
+
+    is_otm = ((df["option_type"] == "call") & (df["strike"] >= spot)) | \
+             ((df["option_type"] == "put") & (df["strike"] <= spot))
+    df = df[is_otm]
 
     has_quote = (df["bid"] > 0) & (df["ask"] > 0)
     df["market_price"] = df["lastPrice"]
@@ -90,7 +109,7 @@ def clean_chain(chain: pd.DataFrame, spot: float) -> pd.DataFrame:
     expiration_date = pd.to_datetime(df["expiration"]).dt.date
     today = date.today()
     df["T_years"] = df["expiration"].apply(lambda e: (pd.to_datetime(e).date() - today).days / 365)
-    df = df[df["T_years"] > 0]
+    df = df[df["T_years"] >= MIN_DAYS_TO_EXPIRY / 365]
 
     return df.reset_index(drop=True)
 
