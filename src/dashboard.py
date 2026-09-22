@@ -5,6 +5,7 @@ continuidad visual entre proyectos del portfolio.
 """
 
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import numpy as np
@@ -157,6 +158,8 @@ def build_dashboard(
     )
     tiles_html = _kpi_tiles_html(ticker, spot, atm_iv, smile_expiration, validation, reference_option_type)
 
+    run_timestamp = datetime.now().strftime("%d/%m/%Y %H:%M")
+
     page = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -230,7 +233,7 @@ def build_dashboard(
   <div class="hero-inner">
     <h1>Options Pricing & Implied Volatility Surface</h1>
     <p>Black-Scholes desde cero, invertido contra la cadena de opciones real de {ticker} para recuperar la volatilidad que el mercado está pricing.</p>
-    <div class="meta">Datos en vivo vía yfinance · validado contra el simulador Monte Carlo del Proyecto 3</div>
+    <div class="meta">Datos en vivo vía yfinance · validado contra el simulador Monte Carlo del Proyecto 3 · Última ejecución: {run_timestamp}</div>
   </div>
 </div>
 
