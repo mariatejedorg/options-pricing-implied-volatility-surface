@@ -7,6 +7,7 @@
 ![SciPy](https://img.shields.io/badge/SciPy-root--finding-8CAAE6?logo=scipy&logoColor=white)
 ![Plotly](https://img.shields.io/badge/Plotly-3D%20surface-3F4F75?logo=plotly&logoColor=white)
 ![yfinance](https://img.shields.io/badge/yfinance-real%20option%20chains-blueviolet)
+![tests](https://github.com/mariatejedorg/options-pricing-implied-volatility-surface/actions/workflows/tests.yml/badge.svg)
 
 ---
 
@@ -62,6 +63,15 @@ On completion, the console prints a validation table comparing Black-Scholes and
 
 ### A note on SSL certificates
 Same mechanism as in the earlier projects: if `yfinance` fails with `CERTIFICATE_VERIFY_FAILED` (typical with antivirus software that inspects HTTPS traffic, e.g. Norton), `src/data.py` automatically uses a local certificate bundle at `.certs/cacert.pem` if present.
+
+## Tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+They check the Black-Scholes price against an independent numerical integration of the discounted payoff and against put-call parity and the no-arbitrage bounds; every Greek against finite differences and against the Black-Scholes equation itself; the implied-volatility solver as an exact inverse (including the cases where Newton-Raphson gives up and bisection takes over); the closed-form price against Monte Carlo; and the option-chain cleaning rules. The tests run offline on synthetic data: they never download anything and never write into `outputs/` or `data/`.
 
 ## The model: Black-Scholes-Merton
 
